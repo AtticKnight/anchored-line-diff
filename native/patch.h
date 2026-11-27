@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <wasm_simd128.h>
 
-/* Return to the unbounded JavaScript implementation if a fixed workspace is
+/* Return to the general JavaScript implementation if a fixed workspace is
  * exceeded. The result is independent of whether the fast path was used. */
 enum { BYTE_LIMIT = 24 * 1024 * 1024, LINE_LIMIT = 160000 };
 typedef struct { uint32_t start, length; } Line;

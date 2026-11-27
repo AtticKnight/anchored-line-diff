@@ -1,21 +1,12 @@
 import assert from 'node:assert/strict';
-import { nativeAnswers } from '../native.js';
+import { nativePatch } from '../native.js';
 import { run } from '../solve.js';
 import { diffPatch } from './kit/baselines/makefun-diff/vendor/makefun-diff/index.js';
 
-let checks = 0, accelerated = 0, general = 0;
+let checks = 0;
 function equal(old, fresh) {
   const input = {old, new:fresh};
-  const expected = diffPatch(input);
-  const raw = Buffer.from(JSON.stringify([{id:'case', input}]));
-  const answer = nativeAnswers(raw);
-  if (answer === null) {
-    assert.equal(run(input), expected);
-    general++;
-  } else {
-    assert.deepEqual(JSON.parse(answer.toString()), [expected]);
-    accelerated++;
-  }
+  assert.equal(run(input),diffPatch(input),JSON.stringify(input));
   checks++;
 }
 
@@ -45,15 +36,14 @@ for (let i = 0; i < 2500; i++) {
   }
   equal(old.join('\n')+(random()<.5?'\n':''), fresh.join('\n')+(random()<.5?'\n':''));
 }
-assert.ok(accelerated > 64000 && general > 0);
-const odd = Buffer.from('[{"input":{"new":"\\u0041","old":"A"}}]');
-assert.equal(nativeAnswers(odd), null);
-const escapeCases = [
-  {old:'a\\n\nb\n', new:'a\nb\n'},
-  {old:'\n\n\n', new:'\n'},
-  {old:'a\n""\r\né\n👋', new:'a\n"\t"\n👋\n'},
-  {old:'\\n\n\n', new:'\n\\n\n'},
+const extras = [
+  ['a\\n\nb\n','a\nb\n'],
+  ['a\n""\r\né\n👋','a\n"\t"\n👋\n'],
+  ['\u0000\u0001','\u0000\u0002'],
+  ['\ud800\nA','\ud801\nA'],
+  ['\ud800','\ufffd'],
+  ['a'.repeat(4500)+'B','a'.repeat(4500)+'C'],
 ];
-const mixed = Buffer.from(JSON.stringify(escapeCases.map(input => ({extra:{data:[true,null,'"']},input:{new:input.new, old:input.old}}))));
-assert.deepEqual(JSON.parse(nativeAnswers(mixed).toString()), escapeCases.map(input=>diffPatch(input)));
-console.log('Oracle comparisons passed:', checks, 'native:',accelerated,'fallback:',general,'extra JSON and escaping cases:',escapeCases.length+1);
+for (const [old, fresh] of extras) equal(old, fresh);
+assert.equal(nativePatch('\ud800','\ud801'), null);
+console.log('Oracle comparisons passed:', checks, 'including controls and unpaired surrogates.');

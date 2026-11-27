@@ -167,7 +167,7 @@ backtrack:
 #define TEXT(literal) append_bytes((const unsigned char*)(literal), sizeof(literal)-1)
 static int emit_line(unsigned char op,Line value) {
   if (!append_bytes(&op,1) || !append_bytes(input_bytes+value.start,value.length&~UNTERMINATED)) return 0;
-  return (value.length & UNTERMINATED) ? TEXT("\\n%\\n") : TEXT("\\n");
+  return (value.length & UNTERMINATED) ? TEXT("\n%\n") : TEXT("\n");
 }
 static int emit(int n,int m) {
   int hunks=0, deleted=0, inserted=0;
@@ -175,9 +175,9 @@ static int emit(int n,int m) {
     if (!i || changes[i].x-changes[i-1].x-changes[i-1].removed>6) ++hunks;
     deleted+=changes[i].removed; inserted+=changes[i].added;
   }
-  if (!(TEXT("\"makefun-diff/1 old=") && append_number(n) && TEXT(" new=") && append_number(m) &&
+  if (!(TEXT("makefun-diff/1 old=") && append_number(n) && TEXT(" new=") && append_number(m) &&
         TEXT(" hunks=") && append_number(hunks) && TEXT(" deleted=") && append_number(deleted) &&
-        TEXT(" inserted=") && append_number(inserted) && TEXT("\\n"))) return 0;
+        TEXT(" inserted=") && append_number(inserted) && TEXT("\n"))) return 0;
   for (int i=0; i<change_count;) {
     int last=i;
     while (last+1<change_count && changes[last+1].x-changes[last].x-changes[last].removed<=6) ++last;
@@ -185,7 +185,7 @@ static int emit(int n,int m) {
     int before=min_int(3,a.x), after=min_int(3,n-b.x-b.removed);
     int xs0=a.x-before, ys0=a.y-before, xe=b.x+b.removed+after, ye=b.y+b.added+after;
     if (!(TEXT("@ ") && append_number(xs0+1) && TEXT(" ") && append_number(xe-xs0) &&
-          TEXT(" ") && append_number(ys0+1) && TEXT(" ") && append_number(ye-ys0) && TEXT("\\n"))) return 0;
+          TEXT(" ") && append_number(ys0+1) && TEXT(" ") && append_number(ye-ys0) && TEXT("\n"))) return 0;
     int cursor=xs0;
     for (; i<=last; ++i) {
       Change c=changes[i];
@@ -196,7 +196,7 @@ static int emit(int n,int m) {
     }
     while (cursor<xe) if (!emit_line('=',old_lines[cursor++])) return 0;
   }
-  return TEXT("\"");
+  return 1;
 }
 int write_patch(int n,int m) {
   int lo=0,xo=n,yn=m;
