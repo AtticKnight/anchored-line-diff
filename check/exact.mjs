@@ -35,4 +35,11 @@ for (let i = 0; i < 2500; i++) {
   }
   equal(old.join('\n')+(random()<.5?'\n':''), fresh.join('\n')+(random()<.5?'\n':''));
 }
+for (const [a, b] of [
+  ['x\ud800\n', 'x\ufffd\n'],
+  ['\udc00\nA\n', '\ud800\nA'],
+  ['\n\n', '\n'],
+  ['a\r\n\u0000\n', 'a\r\n\u0000'],
+  ['\u{1f44b}\n', '\u{1f44b}'],
+]) equal(a,b);
 console.log('Oracle comparisons passed:', checks);

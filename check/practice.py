@@ -39,5 +39,7 @@ def benchmark(entry, label, count):
     return median(times)
 
 ours = benchmark(Path('main.ts'), 'entry', 4)
+previous = benchmark(Path('check/previous/main.ts'), 'previous', 4)
+print('Median speedup over previous JavaScript entry:', round(previous/ours,2), flush=True)
 house = benchmark(kit / 'baselines/makefun-diff/main.ts', 'house', 2)
 print('Official answers identical:', len(answers), 'of', len(inputs), 'median CPU speedup:', round(house/ours,2))
