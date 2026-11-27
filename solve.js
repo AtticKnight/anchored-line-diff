@@ -1,3 +1,5 @@
+import { nativePatch } from './native.js';
+
 // Lines normally omit the separator. A bare final line gets an internal LF
 // marker, which cannot occur inside any other token returned by split().
 function linesOf(text) {
@@ -204,6 +206,8 @@ export function run(input) {
   if (typeof input?.old !== 'string' || typeof input?.new !== 'string') {
     throw new TypeError('Expected an old text and a new text.');
   }
+  const answer = nativePatch(input.old, input.new);
+  if (answer !== null) return answer;
   const old = linesOf(input.old), fresh = linesOf(input.new);
   let lo = 0, endOld = old.length, endNew = fresh.length;
   while (lo < endOld && lo < endNew && old[lo] === fresh[lo]) lo++;
