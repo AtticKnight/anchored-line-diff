@@ -1,5 +1,3 @@
-import { nativePatch } from './native.js';
-
 // Lines normally omit the separator. A bare final line gets an internal LF
 // marker, which cannot occur inside any other token returned by split().
 function linesOf(text) {
@@ -11,7 +9,59 @@ function linesOf(text) {
   return lines;
 }
 
+// A short fingerprint selects the table slot. Line equality still compares
+// the whole string, including any unpaired UTF-16 code units.
+function slotHash(line) {
+  const n = line.length;
+  if (n === 0) return 0;
+  const end = n - 1;
+  let hash = Math.imul(n, 0x9e3779b1);
+  hash ^= Math.imul(line.charCodeAt(0) | (line.charCodeAt(end) << 16), 0x85ebca77);
+  hash ^= Math.imul(line.charCodeAt(end >>> 2) | (line.charCodeAt(end >>> 1) << 16), 0xc2b2ae3d);
+  hash ^= Math.imul(line.charCodeAt((3 * end) >>> 2) | (line.charCodeAt(end > 4 ? end-4 : end) << 16), 0x27d4eb2f);
+  return (hash ^ (hash >>> 16)) >>> 0;
+}
+
 function indexLines(old, fresh, lo, endOld, endNew) {
+  let capacity = 8;
+  while (capacity < 2 * (endOld - lo)) capacity *= 2;
+  const table = new Int32Array(capacity);
+  const mask = capacity - 1;
+  const a = new Int32Array(old.length), b = new Int32Array(fresh.length);
+  const duplicated = new Uint8Array(old.length + 1);
+  const newPosition = new Int32Array(old.length + 1);
+  function find(line) {
+    let slot = slotHash(line) & mask;
+    for (let probe = 0; probe < 32; probe++) {
+      const id = table[slot];
+      if (!id || old[id-1] === line) return slot;
+      slot = (slot + 1) & mask;
+    }
+    return -1;
+  }
+  for (let i = lo; i < endOld; i++) {
+    const slot = find(old[i]);
+    if (slot < 0) return indexWithMap(old, fresh, lo, endOld, endNew);
+    let id = table[slot];
+    if (id) duplicated[id] = 1;
+    else table[slot] = id = i + 1;
+    a[i] = id;
+  }
+  let hasMatch = false;
+  for (let j = lo; j < endNew; j++) {
+    const slot = find(fresh[j]);
+    if (slot < 0) return indexWithMap(old, fresh, lo, endOld, endNew);
+    const id = table[slot];
+    b[j] = id;
+    if (id) {
+      hasMatch = true;
+      newPosition[id] = newPosition[id] ? -1 : j + 1;
+    }
+  }
+  return { a, b, duplicated, newPosition, hasMatch };
+}
+
+function indexWithMap(old, fresh, lo, endOld, endNew) {
   const a = new Int32Array(old.length);
   const b = new Int32Array(fresh.length);
   const duplicated = new Uint8Array(old.length + 1);
@@ -206,8 +256,6 @@ export function run(input) {
   if (typeof input?.old !== 'string' || typeof input?.new !== 'string') {
     throw new TypeError('Expected an old text and a new text.');
   }
-  const answer = nativePatch(input.old, input.new);
-  if (answer !== null) return answer;
   const old = linesOf(input.old), fresh = linesOf(input.new);
   let lo = 0, endOld = old.length, endNew = fresh.length;
   while (lo < endOld && lo < endNew && old[lo] === fresh[lo]) lo++;
@@ -231,3 +279,4 @@ export function run(input) {
   }
   return emitPatch(old, fresh, changes);
 }
+

@@ -14,10 +14,8 @@ Run `node main.ts` with Node 22.18 or newer. The program reads `cases.json` from
 
 ## Implementation and verification
 
-The public `run(input)` method uses a checked-in 10,024-byte WebAssembly module for well-formed Unicode text within its workspace. It compares UTF-8 line spans byte for byte after hashing, verifies compulsory alignments, and emits the exact patch. Inputs containing unpaired surrogates and inputs exceeding a fixed line, edit-depth or hash-probe budget use the general JavaScript implementation. The command-line driver calls `run` once for each input.
+Both entry files use JavaScript with Node's built-in modules. The line index uses a short fingerprint to locate candidate strings, then compares the complete strings. Long collision chains fall back to a JavaScript Map. This preserves code-unit equality, including unpaired UTF-16 surrogates. All per-case indexes and search state are built from that case alone.
 
-The [verification job](https://github.com/AtticKnight/anchored-line-diff/actions/runs/45990121729/job/140475510927) checks 66,515 exhaustive and randomized oracle comparisons, all four official patches, and repeatable output in fresh processes. Median CPU time was 189 ms for this entry and 1,434 ms for the house implementation on that runner. The contest measures its own machines.
-
-To rebuild `diff.wasm` from the included C source on Ubuntu 24.04, install `clang-18` and `lld-18` and run `sh native/build.sh`. The checked build has SHA-256 `9fb42c5e5580c2ca1dee26f21d50dc1bf04cefa3e8c41aa44d9c0b9a5ed1ef1c`.
+The verification job passed 66,509 comparisons against the reference. The four official practice patches matched exactly. Four fresh entry processes used 399, 388, 384 and 387 ms of CPU, compared with 1,454 and 1,453 ms for the house program. The median speedup on that runner was 3.75 times. [Verification job](https://github.com/AtticKnight/anchored-line-diff/actions/runs/46011626421/job/140548315112)
 
 I developed this entry with OpenAI Codex for the [make.fun line-diff speed bounty](https://make.fun/bounty/diff-speed-01-run-20261126).
