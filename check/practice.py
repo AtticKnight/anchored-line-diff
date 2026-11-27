@@ -38,6 +38,13 @@ def benchmark(entry, label, count):
         print(label, i+1, 'cpu_ms', round(elapsed*1000), 'wall_ms', round((perf_counter()-wall)*1000), flush=True)
     return median(times)
 
-ours = benchmark(Path('main.ts'), 'entry', 4)
+# Require a native answer to every public example before measuring the CLI.
+run(['node','--input-type=module','-e', """import {readFileSync} from 'node:fs';
+import {nativeAnswers} from './native.js';
+const data = readFileSync(process.argv[1]);
+const result = nativeAnswers(data);
+if (!result) throw Error('The published inputs used the general fallback.');
+console.log('Native output bytes', result.length);""",str(source/'cases.json')],check=True)
+ours = benchmark(Path('main.ts'), 'entry', 5)
 house = benchmark(kit / 'baselines/makefun-diff/main.ts', 'house', 2)
 print('Official answers identical:', len(answers), 'of', len(inputs), 'median CPU speedup:', round(house/ours,2))
