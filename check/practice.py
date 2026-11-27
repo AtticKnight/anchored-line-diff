@@ -38,8 +38,15 @@ def benchmark(entry, label, count):
         print(label, i+1, 'cpu_ms', round(elapsed*1000), 'wall_ms', round((perf_counter()-wall)*1000), flush=True)
     return median(times)
 
-ours = benchmark(Path('main.ts'), 'entry', 4)
-previous = benchmark(Path('check/previous/main.ts'), 'previous', 4)
-print('Median speedup over previous JavaScript entry:', round(previous/ours,2), flush=True)
+# Alternate the order in each pair so frequency scaling and cache state do
+# not consistently favor one implementation. Each run has a fresh process.
+entry_times, old_times = [], []
+for pair in range(9):
+    candidates = [('entry', Path('main.ts'), entry_times), ('previous', Path('check/previous/main.ts'), old_times)]
+    if pair % 2: candidates.reverse()
+    for name, file, bucket in candidates:
+        bucket.append(benchmark(file, name + '-pair-' + str(pair), 1))
+print('Paired medians, ms:', round(median(entry_times)*1000,2), round(median(old_times)*1000,2))
+print('Paired speedup:', round(median(b/a for a,b in zip(entry_times,old_times)),4))
 house = benchmark(kit / 'baselines/makefun-diff/main.ts', 'house', 2)
-print('Official answers identical:', len(answers), 'of', len(inputs), 'median CPU speedup:', round(house/ours,2))
+print('Official answers identical:', len(answers), 'of', len(inputs), 'speedup against house:', round(house/median(entry_times),2))
