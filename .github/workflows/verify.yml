@@ -1,7 +1,7 @@
 name: Check exact patches and CPU time
 on:
   push:
-    branches: [verify]
+    branches: [bench/shared-line-sequence]
 permissions:
   contents: read
 jobs:
@@ -15,12 +15,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.18.0'
-      - name: Build the JavaScript byte-span implementation
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-18 lld-18 binaryen
-          sh native/build-js.sh
-          sha256sum byte-core.js
       - name: Fetch the public reference, cases and expected answers
         run: python3 check/fetch.py
       - name: Compare exhaustive and randomized inputs against the official implementation
@@ -33,9 +27,3 @@ jobs:
       - name: Compare complete patches and measure both programs in fresh processes
         run: |
           python3 -c 'import os; os.sched_setaffinity(0,{min(os.sched_getaffinity(0))}); os.execvp("python3",["python3","check/practice.py"])'
-      - name: Save the generated, reviewable JavaScript source
-        uses: actions/upload-artifact@v4
-        with:
-          name: compiled-javascript
-          path: byte-core.js
-          retention-days: 2

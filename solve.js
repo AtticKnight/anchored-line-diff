@@ -1,5 +1,3 @@
-import { bytePatch } from './bytes.js';
-
 // Lines normally omit the separator. A bare final line gets an internal LF
 // marker, which cannot occur inside any other token returned by split().
 function linesOf(text) {
@@ -164,6 +162,36 @@ function mandatoryCuts(a, b, xs, ys, length) {
   return forced;
 }
 
+// Old-only and new-only lines can never be matched. If the two remaining
+// sequences are identical, an alignment can retain every eligible occurrence.
+// Every longest alignment must then pair these occurrences in order, including
+// repetitions. The intervening gaps are pure deletions and insertions.
+function changesAroundSharedLines(index, lo, oldEnd, newEnd) {
+  const { a, b, newPosition } = index;
+  const changes = [];
+  let x = lo, y = lo;
+  while (x < oldEnd || y < newEnd) {
+    const startX = x, startY = y;
+    while (x < oldEnd && newPosition[a[x]] === 0) x++;
+    while (y < newEnd && b[y] === 0) y++;
+    if (x !== startX || y !== startY) {
+      changes.push({ x: startX, y: startY, removed: x - startX, added: y - startY });
+    }
+    if (x === oldEnd || y === newEnd) return x === oldEnd && y === newEnd ? changes : null;
+    if (a[x] !== b[y]) return null;
+    x++;
+    y++;
+  }
+  return changes;
+}
+
+function lineCount(text) {
+  if (!text.length) return 0;
+  let count = text.charCodeAt(text.length - 1) === 10 ? 0 : 1;
+  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) count++;
+  return count;
+}
+
 function mergeChange(changes, x, y, removed, added) {
   const last = changes[changes.length-1];
   if (last && last.x + last.removed === x && last.y + last.added === y) {
@@ -258,8 +286,10 @@ export function run(input) {
   if (typeof input?.old !== 'string' || typeof input?.new !== 'string') {
     throw new TypeError('Expected an old text and a new text.');
   }
-  const answer = bytePatch(input.old, input.new);
-  if (answer !== null) return answer;
+  if (input.old === input.new) {
+    const n = lineCount(input.old);
+    return 'makefun-diff/1 old='+n+' new='+n+' hunks=0 deleted=0 inserted=0\n';
+  }
   const old = linesOf(input.old), fresh = linesOf(input.new);
   let lo = 0, endOld = old.length, endNew = fresh.length;
   while (lo < endOld && lo < endNew && old[lo] === fresh[lo]) lo++;
@@ -272,6 +302,8 @@ export function run(input) {
     const index = indexLines(old,fresh,lo,endOld,endNew);
     if (!index.hasMatch) mergeChange(changes,lo,lo,endOld-lo,endNew-lo);
     else {
+      const sharedChanges = changesAroundSharedLines(index, lo, endOld, endNew);
+      if (sharedChanges !== null) return emitPatch(old, fresh, sharedChanges);
       const { xs, ys, length } = orderedCandidates(index,lo,endOld,endNew);
       const forced = mandatoryCuts(index.a,index.b,xs,ys,length);
       let x = lo, y = lo;
