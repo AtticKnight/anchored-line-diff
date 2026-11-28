@@ -48,20 +48,10 @@ function indexLines(old, fresh, lo, endOld, endNew) {
     a[i] = id;
   }
   let hasMatch = false;
-  let predicted = lo;
   for (let j = lo; j < endNew; j++) {
-    const line = fresh[j];
-    let id;
-    // An unchanged run normally continues at the next old line. Its canonical
-    // identity was already computed, including when that string is repeated.
-    if (predicted < endOld && line === old[predicted]) {
-      id = a[predicted++];
-    } else {
-      const slot = find(line);
-      if (slot < 0) return indexWithMap(old, fresh, lo, endOld, endNew);
-      id = table[slot];
-      if (id && !duplicated[id]) predicted = id;
-    }
+    const slot = find(fresh[j]);
+    if (slot < 0) return indexWithMap(old, fresh, lo, endOld, endNew);
+    const id = table[slot];
     b[j] = id;
     if (id) {
       hasMatch = true;
@@ -101,12 +91,12 @@ function indexWithMap(old, fresh, lo, endOld, endNew) {
 
 // First choose an increasing subsequence of tokens appearing once on both sides.
 // This is only a candidate alignment; moved lines can make some candidates unsafe.
-function orderedCandidates(index, lo, endOld, endNew) {
+function orderedCandidates(index, lo, endOld, endNew, stride = 1) {
   const capacity = endOld - lo;
   const tails = new Int32Array(capacity);
   const predecessor = new Int32Array(capacity);
   let length = 0;
-  for (let i = lo; i < endOld; i++) {
+  for (let i = lo; i < endOld; i += stride) {
     const id = i + 1, y = index.newPosition[id];
     if (index.duplicated[id] || y <= 0) continue;
     let slot = length;
@@ -182,7 +172,7 @@ function mergeChange(changes, x, y, removed, added) {
   }
 }
 
-function alignGap(a, b, x, y, endOld, endNew, changes) {
+function alignGap(a, b, x, y, endOld, endNew, changes, maxDepth = Infinity) {
   while (x < endOld && y < endNew && a[x] === b[y]) { x++; y++; }
   const n = endOld-x, m = endNew-y;
   if (!n || !m) {
@@ -202,6 +192,7 @@ function alignGap(a, b, x, y, endOld, endNew, changes) {
   const rows = [Int32Array.of(0)];
   let depth = 0, slot = 0;
   search: for (let d = 1; d <= n+m; d++) {
+    if (d > maxDepth) return false;
     const prev = rows[d-1], row = new Int32Array(d+1);
     for (let e = 0; e <= d; e++) {
       const k = 2*e-d;
@@ -230,8 +221,7 @@ function alignGap(a, b, x, y, endOld, endNew, changes) {
   for (let i = edits.length-1; i >= 0; i--) mergeChange(changes, ...edits[i]);
 }
 
-function emitPatch(old, fresh, changes) {
-  const n = old.length, m = fresh.length;
+function emitIndexed(n, m, oldLine, newLine, changes) {
   const pieces = [];
   let hunks = 0, deleted = 0, inserted = 0;
   function write(op, value) {
@@ -250,21 +240,124 @@ function emitPatch(old, fresh, changes) {
     let cursor = oldStart;
     for (; i <= end; i++) {
       const change = changes[i];
-      for (;cursor < change.x; cursor++) write('=',old[cursor]);
-      for (let j = 0; j < change.removed; j++) write('-',old[cursor+j]);
-      for (let j = 0; j < change.added; j++) write('+',fresh[change.y+j]);
+      for (;cursor < change.x; cursor++) write('=',oldLine(cursor));
+      for (let j = 0; j < change.removed; j++) write('-',oldLine(cursor+j));
+      for (let j = 0; j < change.added; j++) write('+',newLine(change.y+j));
       cursor += change.removed;
       deleted += change.removed; inserted += change.added;
     }
-    for (; cursor < oldEnd; cursor++) write('=',old[cursor]);
+    for (; cursor < oldEnd; cursor++) write('=',oldLine(cursor));
     hunks++;
   }
   return 'makefun-diff/1 old='+n+' new='+m+' hunks='+hunks+' deleted='+deleted+' inserted='+inserted+'\n'+pieces.join('');
 }
 
+function emitPatch(old, fresh, changes) {
+  return emitIndexed(old.length,fresh.length,i=>old[i],i=>fresh[i],changes);
+}
+
+// Solve a relaxed equality problem using fingerprints, then check the complete
+// original text covered by every retained span. If a collision affected a
+// retained span, recompute the patch using whole-line equality.
+function lineOffsets(text) {
+  const offsets = [0];
+  let cursor = 0;
+  let end;
+  while ((end = text.indexOf('\n', cursor)) >= 0) {
+    cursor = end + 1;
+    offsets.push(cursor);
+  }
+  if (cursor < text.length) offsets.push(text.length);
+  return offsets;
+}
+
+function lineSignature(text, left, right) {
+  const width = right - left;
+  const quarter = width >>> 2;
+  const outer = text.charCodeAt(left + quarter) | (text.charCodeAt(right - 1 - quarter) << 16);
+  const inner = text.charCodeAt(left + (width >>> 1)) | (text.charCodeAt(Math.max(left, right - 3)) << 16);
+  const hash = Math.imul(width, 0x9e3779b1) ^ Math.imul(outer, 0x85ebca77) ^ Math.imul(inner, 0xc2b2ae3d);
+  return (hash ^ (hash >>> 16)) >>> 0;
+}
+
+function lineValue(text, offsets, index) {
+  const left = offsets[index], right = offsets[index + 1];
+  return text.charCodeAt(right - 1) === 10 ? text.slice(left, right - 1) : text.slice(left, right) + '\n';
+}
+
+function verifiedFast(oldText, newText) {
+  const old = lineOffsets(oldText), fresh = lineOffsets(newText);
+  const n = old.length - 1, m = fresh.length - 1;
+  let capacity = 128;
+  while (capacity < 8 * n && capacity < 1048576) capacity *= 2;
+  const mask = capacity - 1;
+  const first = new Int32Array(capacity);
+  const a = new Int32Array(n), b = new Int32Array(m);
+  const duplicated = new Uint8Array(n + 1), newPosition = new Int32Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    const slot = lineSignature(oldText, old[i], old[i + 1]) & mask;
+    const id = first[slot];
+    if (id) {
+      a[i] = id;
+      duplicated[id] = 1;
+    } else {
+      first[slot] = a[i] = i + 1;
+    }
+  }
+  for (let i = 0; i < m; i++) {
+    const slot = lineSignature(newText, fresh[i], fresh[i + 1]) & mask;
+    const id = first[slot];
+    b[i] = id;
+    if (id) newPosition[id] = newPosition[id] ? -1 : i + 1;
+  }
+  let lo = 0, endOld = n, endNew = m;
+  while (lo < endOld && lo < endNew && a[lo] === b[lo]) lo++;
+  while (lo < endOld && lo < endNew && a[endOld - 1] === b[endNew - 1]) { endOld--; endNew--; }
+
+  const changes = [];
+  if (lo === endOld || lo === endNew) {
+    if (lo !== endOld || lo !== endNew) mergeChange(changes, lo, lo, endOld - lo, endNew - lo);
+  } else {
+    // Every other old line may nominate an anchor, but uniqueness still refers
+    // to the whole input and the mandatory-cut test checks the complete gap.
+    const { xs, ys, length } = orderedCandidates({a, b, duplicated, newPosition}, lo, endOld, endNew, 2);
+    const forced = mandatoryCuts(a, b, xs, ys, length);
+    let x = lo, y = lo;
+    for (let t = 1; t <= length + 1; t++) {
+      if (!forced[t]) continue;
+      if (x !== xs[t] || y !== ys[t]) {
+        if (alignGap(a, b, x, y, xs[t], ys[t], changes, 160) === false) return null;
+      }
+      x = xs[t] + 1;
+      y = ys[t] + 1;
+    }
+  }
+
+  // A true-equality Myers frontier cannot outrun the relaxed frontier. Along
+  // the chosen path, matching real text reaches the same endpoint at every
+  // step. Thus removing false equalities preserves both the distance and the
+  // chosen predecessor under the deletion-first rule.
+  let x = 0, y = 0;
+  function sameRun(xEnd, yEnd) {
+    return xEnd - x === yEnd - y && old[xEnd] - old[x] === fresh[yEnd] - fresh[y] &&
+      oldText.slice(old[x], old[xEnd]) === newText.slice(fresh[y], fresh[yEnd]);
+  }
+  for (const edit of changes) {
+    if (!sameRun(edit.x, edit.y)) return null;
+    x = edit.x + edit.removed;
+    y = edit.y + edit.added;
+  }
+  if (!sameRun(n, m)) return null;
+  return emitIndexed(n, m, i => lineValue(oldText, old, i), i => lineValue(newText, fresh, i), changes);
+}
+
 export function run(input) {
   if (typeof input?.old !== 'string' || typeof input?.new !== 'string') {
     throw new TypeError('Expected an old text and a new text.');
+  }
+  if (input.old.length + input.new.length > 32000) {
+    const verified = verifiedFast(input.old, input.new);
+    if (verified !== null) return verified;
   }
   const old = linesOf(input.old), fresh = linesOf(input.new);
   let lo = 0, endOld = old.length, endNew = fresh.length;
