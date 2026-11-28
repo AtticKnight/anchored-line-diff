@@ -1,0 +1,27 @@
+name: Attribute complete diff CPU time on the public instances
+on:
+  push:
+    branches: [bench/cold-cpu-attribution]
+permissions:
+  contents: read
+jobs:
+  examples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - name: Fetch the public reference, cases and expected answers
+        run: python3 check/fetch.py
+      - name: Check out the current scored JavaScript program for a same-run comparison
+        run: |
+          git fetch --no-tags --depth=1 origin 287b0ebcbe7da614dbadde8132d3b53248e8f806
+          mkdir -p check/previous
+          git archive FETCH_HEAD -- main.ts solve.js package.json | tar -x -C check/previous
+      - name: Measure fresh runtimes and verify all four answer strings
+        run: |
+          python3 -c 'import os; os.sched_setaffinity(0,{min(os.sched_getaffinity(0))}); os.execvp("python3",["python3","check/profile-cpu.py"])'
